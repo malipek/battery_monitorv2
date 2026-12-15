@@ -1,0 +1,8 @@
+SSID=Your_WiFi_Network_Name
+WPA2KEY=Your_WiFi_Password
+ENDPOINT=192.168.1.100
+PORT=1883
+TOPIC=battery/monitor/data
+USER=mqtt_username
+PASSWORD=mqtt_password
+SHUNT=10.0
