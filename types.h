@@ -42,6 +42,8 @@ struct MeasurementData {
   float energy;
   float shuntVoltage;
   float power;
+  float temperatureC;
+  float avgTemperatureC;
 };
 
 // Runtime state structure
@@ -51,6 +53,7 @@ struct RuntimeState {
   bool isMQTTok;
   bool isSDOk;
   bool isINA219Ok;
+  bool isSHT20Ok;
   String filename;
   unsigned long lastSampleMs;
   unsigned long stepStartMs;

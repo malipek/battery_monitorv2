@@ -1,10 +1,10 @@
 /*
  * Battery Charging Monitor
- * NodeMCU v3 based battery monitoring system with INA219
+ * NodeMCU v3 based battery monitoring system with INA219 and SHT20
  *
  * Pin assignments:
  * A0 - Analog keyboard (3.3V divider with 10k pulldown)
- * D1 - I2C SCL / SDA (Wire.begin(D2, D1) preserved as in original)
+ * D1 - I2C SCL
  * D2 - I2C SDA
  * D5 - SPI SCK
  * D6 - SPI MOSI
@@ -58,6 +58,8 @@ static const unsigned long SAMPLE_INTERVAL_MS = 1000UL;
 // Function prototypes
 void setupHardware();
 bool setupINA219();
+bool setupSHT20();
+bool readSHT20TemperatureC(float& outTempC);
 void buildShuntOptions();
 void measureData();
 void displayData();
@@ -116,6 +118,7 @@ void loop() {
     measurementData.avgBusVoltage += measurementData.busVoltage;
     measurementData.avgCurrent += measurementData.current;
     measurementData.avgPower += measurementData.power;
+    measurementData.avgTemperatureC += measurementData.temperatureC;
     runtimeState.counter++;
 
     if (deviceConfig.regWiFi && runtimeState.isWiFiok && runtimeState.isMQTTok &&
@@ -143,10 +146,12 @@ void loop() {
       measurementData.avgCurrent /= runtimeState.counter;
       measurementData.avgBusVoltage /= runtimeState.counter;
       measurementData.avgPower /= runtimeState.counter;
+      measurementData.avgTemperatureC /= runtimeState.counter;
     } else {
       measurementData.avgCurrent = measurementData.current;
       measurementData.avgBusVoltage = measurementData.busVoltage;
       measurementData.avgPower = measurementData.power;
+      measurementData.avgTemperatureC = measurementData.temperatureC;
     }
 
 #ifdef DEBUG
@@ -154,6 +159,7 @@ void loop() {
     Serial.print(F("Current: ")); Serial.print(measurementData.avgCurrent, 3); Serial.println(F("A"));
     Serial.print(F("Power: ")); Serial.print(measurementData.avgPower, 2); Serial.println(F("W"));
     Serial.print(F("Energy: ")); Serial.print(measurementData.energy, 3); Serial.println(F("Wh"));
+    Serial.print(F("Temperature: ")); Serial.print(measurementData.avgTemperatureC, 2); Serial.println(F("C"));
 #endif
 
     if (runtimeState.isWiFiok && runtimeState.isMQTTok && deviceConfig.regWiFi) {
@@ -166,6 +172,7 @@ void loop() {
     measurementData.avgCurrent = 0.0f;
     measurementData.avgBusVoltage = 0.0f;
     measurementData.avgPower = 0.0f;
+    measurementData.avgTemperatureC = 0.0f;
     runtimeState.counter = 0;
   }
 }
@@ -174,6 +181,7 @@ void setupHardware() {
   Wire.begin(D2, D1);
   runtimeState.isSDOk = SD.begin(SPI_CS);
   displayManager.begin();
+  setupSHT20();
 
 #ifdef DEBUG
   Serial.println(runtimeState.isSDOk ? F("SD card initialized") : F("SD card initialization failed"));
@@ -190,9 +198,9 @@ bool setupINA219() {
   }
 
   ina219.reset();
-  // 3. Always 32V bus voltage range
+  // Always 32V bus voltage range (practical max 26V)
   ina219.setBRNG(DFRobot_INA219_IIC::eIna219BusVolRange_32V);
-  // 4. Always 40mV PGA gain
+  // Always 40mV PGA gain
   ina219.setPGA(DFRobot_INA219_IIC::eIna219PGABits_1);
   ina219.setBADC(DFRobot_INA219_IIC::eIna219AdcBits_12, DFRobot_INA219_IIC::eIna219AdcSample_32);
   ina219.setSADC(DFRobot_INA219_IIC::eIna219AdcBits_12, DFRobot_INA219_IIC::eIna219AdcSample_32);
@@ -202,6 +210,54 @@ bool setupINA219() {
 #ifdef DEBUG
   Serial.println(F("INA219 configured (32V, 40mV)"));
 #endif
+  return true;
+}
+
+bool setupSHT20() {
+  Wire.beginTransmission(SHT20_I2C_ADDRESS);
+  Wire.write(SHT20_CMD_SOFT_RESET);
+  if (Wire.endTransmission() != 0) {
+    runtimeState.isSHT20Ok = false;
+#ifdef DEBUG
+    Serial.println(F("SHT20 not found on I2C!"));
+#endif
+    return false;
+  }
+
+  delay(20); // SHT20 soft reset takes up to ~15 ms
+  runtimeState.isSHT20Ok = true;
+#ifdef DEBUG
+  Serial.println(F("SHT20 initialized (0x40)"));
+#endif
+  return true;
+}
+
+bool readSHT20TemperatureC(float& outTempC) {
+  Wire.beginTransmission(SHT20_I2C_ADDRESS);
+  Wire.write(SHT20_CMD_TRIG_TEMP_NO_HOLD);
+  if (Wire.endTransmission() != 0) {
+    return false;
+  }
+
+  // Typical 14-bit SHT20 temperature conversion takes up to ~85 ms
+  delay(90);
+
+  uint8_t bytesReceived = Wire.requestFrom(static_cast<uint8_t>(SHT20_I2C_ADDRESS), static_cast<uint8_t>(3));
+  if (bytesReceived < 2) {
+    return false;
+  }
+
+  uint8_t msb = Wire.read();
+  uint8_t lsb = Wire.read();
+  if (bytesReceived >= 3) {
+    (void)Wire.read(); // CRC byte
+  }
+
+  uint16_t rawTemp = (static_cast<uint16_t>(msb) << 8) | lsb;
+  rawTemp &= ~0x0003u; // Clear status bits [1:0]
+
+  // SHT20 datasheet formula: T = -46.85 + 175.72 * (raw / 2^16)
+  outTempC = -46.85f + 175.72f * (static_cast<float>(rawTemp) / 65536.0f);
   return true;
 }
 
@@ -286,6 +342,15 @@ void measureData() {
   measurementData.current = getCurrent(measurementData.shuntVoltage);
   measurementData.power = getPower(measurementData.current, measurementData.busVoltage);
   measurementData.energy += (measurementData.power * (static_cast<float>(runtimeState.deltaMs) / 3600000.0f));
+
+  float tempC = measurementData.temperatureC;
+  if (runtimeState.isSHT20Ok || setupSHT20()) {
+    if (readSHT20TemperatureC(tempC)) {
+      measurementData.temperatureC = tempC;
+    } else {
+      runtimeState.isSHT20Ok = false;
+    }
+  }
 }
 
 void displayData() {
@@ -308,7 +373,6 @@ float getPower(float measured_current, float measured_busVoltage) {
   return measured_current * measured_busVoltage;
 }
 
-// 5, 6, 7. Configuration workflow
 void setupConfiguration() {
 #ifdef SKIPSETUP
   runtimeState.started = true;
@@ -350,6 +414,7 @@ void setupConfiguration() {
     measurementData.avgBusVoltage = 0.0f;
     measurementData.avgCurrent = 0.0f;
     measurementData.avgPower = 0.0f;
+    measurementData.avgTemperatureC = 0.0f;
     measurementData.energy = 0.0f;
 
     runtimeState.filename = "datalog-1.csv";
@@ -478,13 +543,13 @@ bool readSDConfig() {
       key.trim();
       value.trim();
 
-      if (key == "SSID") networkConfig.SSID = value;
-      else if (key == "WPA2KEY") networkConfig.WPAKey = value;
-      else if (key == "ENDPOINT") networkConfig.MQTTendpoint = value;
+      if (key == "SSID") networkConfig.SSID = value.substring(0, MAX_CONFIG_STRING_LENGTH);
+      else if (key == "WPA2KEY") networkConfig.WPAKey = value.substring(0, MAX_CONFIG_STRING_LENGTH);
+      else if (key == "ENDPOINT") networkConfig.MQTTendpoint = value.substring(0, MAX_CONFIG_STRING_LENGTH);
       else if (key == "PORT") networkConfig.port = value.toInt();
-      else if (key == "TOPIC") networkConfig.MQTTTopic = value;
-      else if (key == "USER") networkConfig.MQTTUser = value;
-      else if (key == "PASSWORD") networkConfig.MQTTPassword = value;
+      else if (key == "TOPIC") networkConfig.MQTTTopic = value.substring(0, MAX_CONFIG_STRING_LENGTH);
+      else if (key == "USER") networkConfig.MQTTUser = value.substring(0, MAX_CONFIG_STRING_LENGTH);
+      else if (key == "PASSWORD") networkConfig.MQTTPassword = value.substring(0, MAX_CONFIG_STRING_LENGTH);
       else if (key == "SHUNT") parsedCustomShunt = value.toFloat();
     }
   }
@@ -652,7 +717,7 @@ void disconnectMQTT() {
 void writeCSVHeader(const String& filename) {
   File headerFile = SD.open(filename, FILE_WRITE);
   if (headerFile) {
-    headerFile.println(F("time_s,voltage_v,current_a,power_w,energy_wh"));
+    headerFile.println(F("time_s,voltage_v,current_a,power_w,energy_wh,temperature_c"));
     headerFile.close();
   }
 }
@@ -674,14 +739,15 @@ void saveDataToCSV() {
   File dataFile = SD.open(runtimeState.filename, FILE_WRITE);
   if (dataFile) {
     if (isNewFile || dataFile.size() == 0) {
-      dataFile.println(F("time_s,voltage_v,current_a,power_w,energy_wh"));
+      dataFile.println(F("time_s,voltage_v,current_a,power_w,energy_wh,temperature_c"));
     }
 
     String dataString = String(runtimeState.seconds) + "," +
                         String(measurementData.avgBusVoltage, 3) + "," +
                         String(measurementData.avgCurrent, 3) + "," +
                         String(measurementData.avgPower, 3) + "," +
-                        String(measurementData.energy, 4);
+                        String(measurementData.energy, 4) + "," +
+                        String(measurementData.avgTemperatureC, 2);
     dataFile.println(dataString);
     dataFile.close();
   } else {
@@ -695,7 +761,8 @@ void saveDataViaMQTT() {
                     ",\"voltage\":" + String(measurementData.avgBusVoltage, 2) +
                     ",\"current\":" + String(measurementData.avgCurrent, 3) +
                     ",\"power\":" + String(measurementData.avgPower, 2) +
-                    ",\"energy\":" + String(measurementData.energy, 3) + "}";
+                    ",\"energy\":" + String(measurementData.energy, 3) +
+                    ",\"temperature\":" + String(measurementData.avgTemperatureC, 2) + "}";
 
   if (!mqttMeasurements.publish(jsonData.c_str())) {
     disconnectMQTT();
