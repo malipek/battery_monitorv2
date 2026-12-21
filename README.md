@@ -82,7 +82,7 @@ Because the SHT20 temperature sensor uses a fixed I2C address of **`0x40`**, con
 
 | Signal / Interface | NodeMCU v3 Pin | Notes | 
 | ----- | ----- | ----- | 
-| Analog Keyboard | `A0` | 3.3V divider (`UP` = 3.3V, `DOWN` = 4.7 $\text{k}\Omega$ / 10 $\text{k}\Omega$, `ENTER` = 20 $\text{k}\Omega$ / 10 $\text{k}\Omega$), no key - 0V | 
+| Analog Keyboard | `A0` | 3.3V divider (`ENTER` = 3.3V, `DOWN` = 4.7 $\text{k}\Omega$ / 10 $\text{k}\Omega$, `UP` = 20 $\text{k}\Omega$ / 10 $\text{k}\Omega$), no key - 0V | 
 | I2C Bus | `D2` (SDA), `D1` (SCL) | SH1106G OLED (`0x3C`), SHT20 (`0x40`), INA219 (`0x41`), 24LC02B EEPROM (`0x50`) | 
 | SPI SCK / MOSI / MISO | `D5` / `D6` / `D7` | MicroSD card interface | 
 | SPI CS (SD) | `D8` (GPIO15) | MicroSD chip select (do not hard-wire CS to GND) | 

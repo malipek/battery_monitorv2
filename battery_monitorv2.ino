@@ -265,14 +265,14 @@ bool readSHT20TemperatureC(float& outTempC) {
 
 static ButtonType sampleRawButton() {
   int raw = analogRead(ADC_PIN);
-  if (raw < ADC_THRESH_ENTER) {
+  if (raw < ADC_THRESH_UP) {
     return NONE;
   } else if (raw < ADC_THRESH_DOWN) {
-    return ENTER;
-  } else if (raw < ADC_THRESH_UP) {
+    return UP;
+  } else if (raw < ADC_THRESH_ENTER) {
     return DOWN;
   } else {
-    return UP;
+    return ENTER;
   }
 }
 
