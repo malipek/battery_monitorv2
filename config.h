@@ -11,9 +11,9 @@
 // NodeMCU v3 pin definitions
 #define ADC_PIN A0
 #define SPI_CS 15 /* D8 CS pin */
-#define OLED_I2C_ADDRESS 0x3C
-#define INA_I2C_ADDRESS 0x41
-#define EEPROM_I2C_ADDRESS 0x50 // 24LC02B
+#define OLED_I2C_ADDRESS 0x3C /* despite 0x78 printed on the board */
+#define INA_I2C_ADDRESS 0x41 /* A0 jumper closed */
+#define EEPROM_I2C_ADDRESS 0x50 // 24LC02B, fixed
 // SHT20 temperature sensor I2C address (fixed 0x40; avoid bus conflict with INA219 at 0x40)
 #define SHT20_I2C_ADDRESS 0x40
 #define SHT20_CMD_TRIG_TEMP_NO_HOLD 0xF3

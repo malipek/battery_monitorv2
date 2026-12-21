@@ -34,9 +34,11 @@ DFRobot_INA219_IIC ina219(&Wire, INA_I2C_ADDRESS);
 Adafruit_SH1106G display = Adafruit_SH1106G(OLED_WIDTH, OLED_HEIGHT, &Wire, OLED_RESET);
 WiFiClient client;
 
-// Static MQTT instances (no dynamic allocation / no heap fragmentation or leaks)
-static Adafruit_MQTT_Client mqttClient(&client, "", DEFAULT_MQTT_PORT);
-static Adafruit_MQTT_Publish mqttMeasurements(&mqttClient, "");
+// Static raw buffers + pointers (no heap allocation / no memory leaks)
+static uint8_t mqttClientBuf[sizeof(Adafruit_MQTT_Client)];
+static uint8_t mqttPublishBuf[sizeof(Adafruit_MQTT_Publish)];
+static Adafruit_MQTT_Client* mqttClient = nullptr;
+static Adafruit_MQTT_Publish* mqttMeasurements = nullptr;
 
 // Manager instances
 EEPROMManager eepromManager(eeprom);
@@ -123,7 +125,7 @@ void loop() {
 
     if (deviceConfig.regWiFi && runtimeState.isWiFiok && runtimeState.isMQTTok &&
         (runtimeState.counter % 30 == 0)) {
-      if (!mqttClient.ping()) {
+      if (!mqttClient->ping()) {
 #ifdef DEBUG
         Serial.println(F("MQTT ping failed!"));
 #endif
@@ -675,26 +677,45 @@ void connectWiFi() {
 }
 
 void connectMQTT() {
-  if (mqttClient.connected()) {
-    mqttClient.disconnect();
+  if (mqttClient != nullptr && mqttClient->connected()) {
+    mqttClient->disconnect();
   }
 
-  uint16_t port = (networkConfig.port > 0) ? static_cast<uint16_t>(networkConfig.port) : DEFAULT_MQTT_PORT;
-  mqttClient.setServer(networkConfig.MQTTendpoint.c_str(), port);
+  uint16_t port = (networkConfig.port > 0)
+                      ? static_cast<uint16_t>(networkConfig.port)
+                      : DEFAULT_MQTT_PORT;
+
+  // Destroy previous instances in place before reconstructing
+  if (mqttMeasurements != nullptr) {
+    mqttMeasurements->~Adafruit_MQTT_Publish();
+  }
+  if (mqttClient != nullptr) {
+    mqttClient->~Adafruit_MQTT_Client();
+  }
 
   if (networkConfig.MQTTUser.length() > 0) {
-    mqttClient.setCredentials(networkConfig.MQTTPassword.c_str(), networkConfig.MQTTUser.c_str());
+    mqttClient = new (mqttClientBuf) Adafruit_MQTT_Client(
+        &client,
+        networkConfig.MQTTendpoint.c_str(),
+        port,
+        networkConfig.MQTTUser.c_str(),
+        networkConfig.MQTTPassword.c_str());
   } else {
-    mqttClient.setCredentials("", "");
+    mqttClient = new (mqttClientBuf) Adafruit_MQTT_Client(
+        &client,
+        networkConfig.MQTTendpoint.c_str(),
+        port);
   }
 
-  mqttMeasurements.setTopic(networkConfig.MQTTTopic.c_str());
+  mqttMeasurements = new (mqttPublishBuf) Adafruit_MQTT_Publish(
+      mqttClient,
+      networkConfig.MQTTTopic.c_str());
 
   displayManager.showConnectionStatus(F("Connecting MQTT..."));
 
   uint8_t retries = 5;
-  while (mqttClient.connect() != 0 && retries > 0) {
-    mqttClient.disconnect();
+  while (mqttClient->connect() != 0 && retries > 0) {
+    mqttClient->disconnect();
     delay(2000);
     retries--;
   }
@@ -711,7 +732,9 @@ void connectMQTT() {
 
 void disconnectMQTT() {
   runtimeState.isMQTTok = false;
-  mqttClient.disconnect();
+  if (mqttClient != nullptr) {
+    mqttClient->disconnect();
+  }
 }
 
 void writeCSVHeader(const String& filename) {
@@ -764,7 +787,7 @@ void saveDataViaMQTT() {
                     ",\"energy\":" + String(measurementData.energy, 3) +
                     ",\"temperature\":" + String(measurementData.avgTemperatureC, 2) + "}";
 
-  if (!mqttMeasurements.publish(jsonData.c_str())) {
+  if (mqttMeasurements == nullptr || !mqttMeasurements->publish(jsonData.c_str())) {
     disconnectMQTT();
   }
 }
