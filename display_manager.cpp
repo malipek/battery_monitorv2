@@ -1,5 +1,28 @@
 #include "display_manager.h"
 
+namespace {
+void printHumanDuration(Adafruit_SH1106G& disp, unsigned long totalSeconds) {
+  unsigned long hours = totalSeconds / 3600UL;
+  unsigned long minutes = (totalSeconds % 3600UL) / 60UL;
+  unsigned long seconds = totalSeconds % 60UL;
+
+  if (hours > 0) {
+    disp.print(hours);
+    disp.print(F("h:"));
+  }
+  if (minutes < 10) {
+    disp.print('0');
+  }
+  disp.print(minutes);
+  disp.print(F("m:"));
+  if (seconds < 10) {
+    disp.print('0');
+  }
+  disp.print(seconds);
+  disp.print(F("s"));
+}
+} // namespace
+
 DisplayManager::DisplayManager(Adafruit_SH1106G& displayRef)
   : display(displayRef) {}
 
@@ -27,8 +50,9 @@ void DisplayManager::showMessage(const __FlashStringHelper* msg) {
 void DisplayManager::showTwoLineMessage(const __FlashStringHelper* line1,
                                         const __FlashStringHelper* line2) {
   clear();
+  display.setCursor(0, 0);
   display.println(line1);
-  display.println();
+  display.setCursor(0, 20);
   display.println(line2);
   display.display();
 }
@@ -47,15 +71,16 @@ void DisplayManager::showSavingMessage() {
 
 void DisplayManager::showSDConfigPrompt(bool sdOk, bool readFromSD) {
   clear();
+  display.setCursor(0, 0);
   display.println(F("Load config.txt?"));
-  display.println();
+  display.setCursor(0, 20);
   if (!sdOk) {
     display.println(F("SD: Not ready"));
   } else {
     display.print(F("Read SD: "));
     display.println(readFromSD ? F("YES") : F("NO"));
   }
-  display.println();
+  display.setCursor(0, 44);
   display.println(F("U/D: Toggle  ENT: OK"));
   display.display();
 }
@@ -66,24 +91,31 @@ void DisplayManager::showConfigCheckScreen(const NetworkConfig& netCfg,
                                            bool mqttOk,
                                            float activeShuntMohm) {
   clear();
+
+  display.setCursor(0, 0);
   display.print(F("WiFi:"));
   display.print(devCfg.regWiFi ? (wifiOk ? F("OK ") : F("ERR")) : F("OFF"));
   display.print(F(" MQTT:"));
-  display.println(devCfg.regWiFi ? (mqttOk ? F("OK") : F("ERR")) : F("OFF"));
+  display.print(devCfg.regWiFi ? (mqttOk ? F("OK") : F("ERR")) : F("OFF"));
 
+  display.setCursor(0, 14);
   display.print(F("SD:"));
-  display.println(devCfg.regSD ? F("ON") : F("OFF"));
-
-  display.print(F("Shunt: "));
+  display.print(devCfg.regSD ? F("ON") : F("OFF"));
+  display.print(F("  "));
   display.print(activeShuntMohm, 2);
-  display.println(F(" mOhm"));
+  display.print(F("mOhm"));
 
+  display.setCursor(0, 28);
   if (netCfg.SSID.length() > 0) {
-    display.print(F("SSID: "));
-    display.println(netCfg.SSID);
+    display.print(F("SSID:"));
+    display.print(netCfg.SSID);
+  } else {
+    display.print(F("SSID:<none>"));
   }
 
-  display.println(F("U/D: Shunt  ENT: Next"));
+  display.setCursor(0, 46);
+  display.print(F("U/D: Shunt  ENT: Next"));
+
   display.display();
 }
 
@@ -91,41 +123,46 @@ void DisplayManager::showMeasurementData(const MeasurementData& data,
                                          const RuntimeState& state,
                                          bool mqttConnected,
                                          bool sdActive) {
-  clear();
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SH110X_WHITE);
 
-  // Line 1: Bus Voltage and Current (worst-case 26.00V / -10.00A)
+  // Row 1 (y = 0): Bus Voltage and Current (worst-case 26.00V / -10.00A)
+  display.setCursor(0, 0);
   display.print(data.busVoltage, 2);
   display.print(F("V "));
   if (data.current >= 0.0f) {
-    display.print(F(" "));
+    display.print(' ');
   }
   display.print(data.current, 2);
-  display.println(F("A"));
+  display.print(F("A"));
 
-  // Line 2: Power and Battery Temperature (worst-case -20.9C)
+  // Row 2 (y = 16): Power and Battery Temperature (worst-case -20.9C)
+  display.setCursor(0, 16);
   display.print(F("P:"));
   display.print(data.power, 1);
   display.print(F("W T:"));
   if (data.temperatureC >= 0.0f) {
-    display.print(F(" "));
+    display.print(' ');
   }
   display.print(data.temperatureC, 1);
-  display.println(F("C"));
+  display.print(F("C"));
 
-  // Line 3: Energy (Wh) and Elapsed Time (s)
+  // Row 3 (y = 32): Energy (Wh) and Human-Friendly Elapsed Time
+  display.setCursor(0, 32);
   display.print(F("E:"));
   display.print(data.energy, 2);
   display.print(F("Wh "));
-  display.print(state.seconds);
-  display.println(F("s"));
+  printHumanDuration(display, state.seconds);
 
-  // Line 4: Status flags (W=WiFi+MQTT, S=SD, T=SHT20)
+  // Row 4 (y = 48): Status Flags (W=MQTT, S=SD, T=SHT20)
+  display.setCursor(0, 48);
   display.print(F("W:"));
   display.print(mqttConnected ? 1 : 0);
   display.print(F(" S:"));
   display.print(sdActive ? 1 : 0);
   display.print(F(" T:"));
-  display.println(state.isSHT20Ok ? 1 : 0);
+  display.print(state.isSHT20Ok ? 1 : 0);
 
   display.display();
 }
