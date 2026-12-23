@@ -91,7 +91,16 @@ Because the SHT20 temperature sensor uses a fixed I2C address of **`0x40`**, con
 ### Diagrams and Device Photos
 
 ![Connection diagram](assets/battery_monitorv2_schematics.png?raw=true)
-<!-- Example: ![Assembled device](static/device-photo.jpg) -->
+
+![Complete setup](assets/complete_setup.jpg?raw=true)
+
+![Display zoom](assets/display.jpg?raw=true)
+
+### External shunts
+
+![Shunt connection](assets/bare_shunt.jpg?raw=true)
+
+![Set of shunts](assets/shunts.jpg?raw=true)
 
 ## Preparing `config.txt` (Required for First Run)
 
