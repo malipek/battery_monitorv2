@@ -1,30 +1,35 @@
 #ifndef DISPLAY_MANAGER_H
 #define DISPLAY_MANAGER_H
 
+#include <Arduino.h>
+#include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
+#include "config.h"
 #include "types.h"
 
 class DisplayManager {
-private:
-  Adafruit_SH1106G& display;
-
 public:
-  DisplayManager(Adafruit_SH1106G& displayInstance);
+  explicit DisplayManager(Adafruit_SH1106G& displayRef);
 
   void begin();
   void clear();
+  void showMessage(const __FlashStringHelper* msg);
+  void showTwoLineMessage(const __FlashStringHelper* line1, const __FlashStringHelper* line2);
+  void showConnectionStatus(const __FlashStringHelper* status);
   void showSavingMessage();
-  void showMeasurementData(const MeasurementData& data, const RuntimeState& state,
-                           bool wifiConnected, bool sdEnabled);
-  void showConfigCheckScreen(const NetworkConfig& netConfig, const DeviceConfig& devConfig,
-                             bool wifiOk, bool mqttOk, float shuntMohm);
-  void showSDConfigPrompt(bool sdDetected, bool readFromSD);
-  void showMessage(const String& message);
-  void showTwoLineMessage(const String& line1, const String& line2);
-  void showConnectionStatus(const String& status);
+  void showSDConfigPrompt(bool sdOk, bool readFromSD);
+  void showConfigCheckScreen(const NetworkConfig& netCfg,
+                             const DeviceConfig& devCfg,
+                             bool wifiOk,
+                             bool mqttOk,
+                             float activeShuntMohm);
+  void showMeasurementData(const MeasurementData& data,
+                           const RuntimeState& state,
+                           bool mqttConnected,
+                           bool sdActive);
 
 private:
-  void formatTime(unsigned long seconds);
+  Adafruit_SH1106G& display;
 };
 
 #endif // DISPLAY_MANAGER_H
