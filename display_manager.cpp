@@ -65,6 +65,7 @@ void DisplayManager::showConnectionStatus(const __FlashStringHelper* status) {
 
 void DisplayManager::showSavingMessage() {
   clear();
+  display.setCursor(0, 20);
   display.println(F("Saving data..."));
   display.display();
 }
@@ -81,7 +82,7 @@ void DisplayManager::showSDConfigPrompt(bool sdOk, bool readFromSD) {
     display.println(readFromSD ? F("YES") : F("NO"));
   }
   display.setCursor(0, 44);
-  display.println(F("U/D: Toggle  ENT: OK"));
+  display.println(F("L/R: Toggle  ENT: OK"));
   display.display();
 }
 
@@ -114,7 +115,7 @@ void DisplayManager::showConfigCheckScreen(const NetworkConfig& netCfg,
   }
 
   display.setCursor(0, 46);
-  display.print(F("U/D: Shunt  ENT: Next"));
+  display.print(F("L/R: Shunt  ENT: Next"));
 
   display.display();
 }
@@ -158,11 +159,11 @@ void DisplayManager::showMeasurementData(const MeasurementData& data,
   // Row 4 (y = 48): Status Flags (W=MQTT, S=SD, T=SHT20)
   display.setCursor(0, 48);
   display.print(F("W:"));
-  display.print(mqttConnected ? 1 : 0);
+  display.print(mqttConnected ? "1" : "0!");
   display.print(F(" S:"));
   display.print(sdActive ? 1 : 0);
   display.print(F(" T:"));
-  display.print(state.isSHT20Ok ? 1 : 0);
+  display.print(state.isSHT20Ok ? "1" : "0!");
 
   display.display();
 }
