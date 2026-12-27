@@ -158,9 +158,9 @@ void DisplayManager::showMeasurementData(const MeasurementData& data,
 
   // Row 4 (y = 48): Status Flags (W=MQTT, S=SD, T=SHT20)
   display.setCursor(0, 48);
-  display.print(F("W:"));
+  display.print(F("WiFi:"));
   display.print(mqttConnected ? "1" : "0!");
-  display.print(F(" S:"));
+  display.print(F(" SD:"));
   display.print(sdActive ? 1 : 0);
   display.print(F(" T:"));
   display.print(state.isSHT20Ok ? "1" : "0!");
