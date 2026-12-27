@@ -56,6 +56,7 @@ static uint8_t shuntOptionCount = 0;
 static uint8_t selectedShuntIdx = 0;
 
 static const unsigned long SAMPLE_INTERVAL_MS = 1000UL;
+static bool sdPromptCompleted = false;
 
 // Function prototypes
 void setupHardware();
@@ -96,9 +97,33 @@ void setup() {
   setupConfiguration();
 }
 
+static void beginMonitoringSession() {
+  unsigned long startMs = millis();
+  runtimeState.lastSampleMs = startMs;
+  runtimeState.stepStartMs = startMs;
+  runtimeState.runningTimeMs = 0;
+  runtimeState.seconds = 0;
+  runtimeState.counter = 0;
+  measurementData.avgBusVoltage = 0.0f;
+  measurementData.avgCurrent = 0.0f;
+  measurementData.avgPower = 0.0f;
+  measurementData.avgTemperatureC = 0.0f;
+  measurementData.energy = 0.0f;
+
+  runtimeState.filename = "datalog-1.csv";
+  if (deviceConfig.regSD && runtimeState.isSDOk) {
+    discoverFileNumber();
+  }
+  runtimeState.started = true;
+}
+
+
 void loop() {
   if (!runtimeState.started) {
-    setupConfiguration();
+    waitForConfigConfirmation();
+    if (runtimeState.started) {
+      beginMonitoringSession();
+    }
     return;
   }
 
@@ -124,7 +149,7 @@ void loop() {
     runtimeState.counter++;
 
     if (deviceConfig.regWiFi && runtimeState.isWiFiok && runtimeState.isMQTTok &&
-        (runtimeState.counter % 30 == 0)) {
+        mqttClient != nullptr && (runtimeState.counter % 15 == 0)) {
       if (!mqttClient->ping()) {
 #ifdef DEBUG
         Serial.println(F("MQTT ping failed!"));
@@ -376,18 +401,19 @@ float getPower(float measured_current, float measured_busVoltage) {
 }
 
 void setupConfiguration() {
-#ifdef SKIPSETUP
-  runtimeState.started = true;
-  deviceConfig.regSD = true;
-  deviceConfig.regWiFi = true;
-#endif
-
+  bool shuntChanged = false;
   deviceConfig.configChanged = false;
+
   loadConfigFromStorage();
   buildShuntOptions();
-  promptSDConfigOption();
-  buildShuntOptions();
-  checkConnectionsAndConfirmShunt();
+
+  if (!sdPromptCompleted) {
+    promptSDConfigOption();
+    sdPromptCompleted = true;
+    buildShuntOptions();
+  }
+
+  checkConnectionsAndConfirmShunt(shuntChanged);
 
   displayManager.showMessage(F("Setting up INA219..."));
   if (!setupINA219()) {
@@ -400,29 +426,23 @@ void setupConfiguration() {
   if (deviceConfig.configChanged) {
     configureMQTT();
     configureSD();
-    waitForConfigConfirmation();
     eepromManager.saveConfig(networkConfig, deviceConfig);
-  } else {
-    runtimeState.started = true;
+  } else if (shuntChanged) {
+    eepromManager.saveConfig(networkConfig, deviceConfig);
   }
 
-  if (runtimeState.started) {
-    unsigned long startMs = millis();
-    runtimeState.lastSampleMs = startMs;
-    runtimeState.stepStartMs = startMs;
-    runtimeState.runningTimeMs = 0;
-    runtimeState.seconds = 0;
-    runtimeState.counter = 0;
-    measurementData.avgBusVoltage = 0.0f;
-    measurementData.avgCurrent = 0.0f;
-    measurementData.avgPower = 0.0f;
-    measurementData.avgTemperatureC = 0.0f;
-    measurementData.energy = 0.0f;
+#ifdef SKIPSETUP
+  runtimeState.started = true;
+  deviceConfig.regSD = true;
+  deviceConfig.regWiFi = true;
+#else
+  runtimeState.started = false;
+#endif
 
-    runtimeState.filename = "datalog-1.csv";
-    if (deviceConfig.regSD && runtimeState.isSDOk) {
-      discoverFileNumber();
-    }
+  waitForConfigConfirmation();
+
+  if (runtimeState.started) {
+    beginMonitoringSession();
   }
 }
 
@@ -494,9 +514,10 @@ void promptSDConfigOption() {
   }
 }
 
-void checkConnectionsAndConfirmShunt() {
+void checkConnectionsAndConfirmShunt(bool& shuntChanged) {
   runtimeState.isWiFiok = false;
   runtimeState.isMQTTok = false;
+  shuntChanged = false;
 
   if (deviceConfig.regWiFi && networkConfig.SSID.length() > 0) {
     connectWiFi();
@@ -514,11 +535,11 @@ void checkConnectionsAndConfirmShunt() {
     if (btn == UP) {
       selectedShuntIdx = (selectedShuntIdx + 1) % shuntOptionCount;
       deviceConfig.activeShuntMohm = shuntOptions[selectedShuntIdx];
-      deviceConfig.configChanged = true;
+      shuntChanged = true;
     } else if (btn == DOWN) {
       selectedShuntIdx = (selectedShuntIdx == 0) ? (shuntOptionCount - 1) : (selectedShuntIdx - 1);
       deviceConfig.activeShuntMohm = shuntOptions[selectedShuntIdx];
-      deviceConfig.configChanged = true;
+      shuntChanged = true;
     }
   }
 }
@@ -590,7 +611,7 @@ void configureMQTT() {
       display.println(deviceConfig.regWiFi ? F("YES") : F("NO"));
     }
     display.println();
-    display.println(F("U/D: Toggle  ENT: OK"));
+    display.println(F("L/R: Toggle  ENT: OK"));
     display.display();
 
     button = readButton();
@@ -623,7 +644,7 @@ void configureSD() {
       display.println(deviceConfig.regSD ? F("YES") : F("NO"));
     }
     display.println();
-    display.println(F("U/D: Toggle  ENT: OK"));
+    display.println(F("L/R: Toggle  ENT: OK"));
     display.display();
 
     button = readButton();

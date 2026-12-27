@@ -6,7 +6,7 @@
 // #define SKIPSETUP // comment out to run interactive setup
 
 // Timing configuration
-#define STEP 60 /* seconds */
+#define STEP 30 /* seconds */
 
 // NodeMCU v3 pin definitions
 #define ADC_PIN A0
